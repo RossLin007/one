@@ -1,0 +1,670 @@
+openapi: 3.0.3
+info:
+  title: One API
+  description: |
+    统一 AI API 聚合服务 - OpenAI 兼容接口。
+    支持多个 AI 提供商 (OpenAI, Anthropic, Gemini, DeepSeek, Qwen, GLM, Kimi)，
+    通过统一的 OpenAI 兼容格式进行调用。
+    
+    ## 特性
+    - 🔀 统一接口 - 兼容 OpenAI API 格式
+    - 🧠 思考模式 - 支持 DeepSeek R1, Claude 3.7+, Gemini 2.5 的推理能力
+    - 🛠️ 函数调用 - 统一的 Tool Use 支持
+    - 🚀 流式响应 - SSE 实时输出
+    - 🖼️ 多模态 - 图片、文件、音频支持
+  version: 0.1.0
+  contact:
+    name: One API Contributors
+    url: https://github.com/one-api/one
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:3000
+    description: 本地开发服务器
+  - url: https://api.one.example.com
+    description: 生产环境 (示例)
+
+tags:
+  - name: Chat
+    description: 聊天补全相关接口
+  - name: Models
+    description: 模型管理接口
+  - name: Embeddings
+    description: 文本嵌入接口
+
+security:
+  - BearerAuth: []
+
+paths:
+  /health:
+    get:
+      summary: 健康检查
+      operationId: healthCheck
+      security: []
+      responses:
+        '200':
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /v1:
+    get:
+      summary: API 信息
+      operationId: getApiInfo
+      security: []
+      responses:
+        '200':
+          description: API 基本信息
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+                    example: One API
+                  version:
+                    type: string
+                    example: 0.1.0
+                  description:
+                    type: string
+                  endpoints:
+                    type: object
+                  providers:
+                    type: array
+                    items:
+                      type: string
+
+  /v1/models:
+    get:
+      tags:
+        - Models
+      summary: 获取所有可用模型
+      operationId: listModels
+      responses:
+        '200':
+          description: 模型列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/models/{model}:
+    get:
+      tags:
+        - Models
+      summary: 获取特定模型信息
+      operationId: getModel
+      parameters:
+        - name: model
+          in: path
+          required: true
+          schema:
+            type: string
+          description: 模型 ID
+      responses:
+        '200':
+          description: 模型信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '404':
+          description: 模型不存在
+
+  /v1/chat/completions:
+    post:
+      tags:
+        - Chat
+      summary: 创建聊天补全
+      operationId: createChatCompletion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatCompletionRequest'
+      responses:
+        '200':
+          description: 聊天补全响应
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatCompletionResponse'
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE 流式响应
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+
+  /v1/embeddings:
+    post:
+      tags:
+        - Embeddings
+      summary: 创建文本嵌入
+      operationId: createEmbedding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmbeddingRequest'
+      responses:
+        '200':
+          description: 嵌入响应
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmbeddingResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: 使用 API Key 进行认证
+
+  responses:
+    Unauthorized:
+      description: 认证失败
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+    BadRequest:
+      description: 请求参数错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+    RateLimitExceeded:
+      description: 请求频率超限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+
+  schemas:
+    ChatCompletionRequest:
+      type: object
+      required:
+        - model
+        - messages
+      properties:
+        model:
+          type: string
+          description: 模型 ID
+          example: gpt-4o
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+          description: 对话消息列表
+        temperature:
+          type: number
+          minimum: 0
+          maximum: 2
+          default: 1
+          description: 采样温度
+        top_p:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 核采样概率
+        max_tokens:
+          type: integer
+          description: 最大生成 token 数
+        stream:
+          type: boolean
+          default: false
+          description: 是否使用流式响应
+        stop:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+          description: 停止序列
+        tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tool'
+          description: 可调用的工具/函数列表
+        tool_choice:
+          oneOf:
+            - type: string
+              enum: [none, auto, required]
+            - $ref: '#/components/schemas/ToolChoice'
+          description: 工具选择策略
+        thinking:
+          $ref: '#/components/schemas/ThinkingConfig'
+        response_format:
+          type: object
+          properties:
+            type:
+              type: string
+              enum: [text, json_object]
+
+    ChatMessage:
+      type: object
+      required:
+        - role
+        - content
+      properties:
+        role:
+          type: string
+          enum: [system, user, assistant, tool, developer]
+          description: 消息角色
+        content:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                $ref: '#/components/schemas/ContentPart'
+            - type: 'null'
+          description: 消息内容 (支持多模态)
+        name:
+          type: string
+          description: 发送者名称
+        tool_calls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolCall'
+          description: 工具调用列表 (assistant 角色)
+        tool_call_id:
+          type: string
+          description: 工具调用 ID (tool 角色)
+        reasoning_content:
+          type: string
+          description: 思考过程内容 (DeepSeek R1, Claude 3.7+, Gemini 2.5)
+
+    ContentPart:
+      oneOf:
+        - $ref: '#/components/schemas/TextContentPart'
+        - $ref: '#/components/schemas/ImageUrlContentPart'
+        - $ref: '#/components/schemas/ImageContentPart'
+        - $ref: '#/components/schemas/FileContentPart'
+        - $ref: '#/components/schemas/AudioContentPart'
+
+    TextContentPart:
+      type: object
+      required:
+        - type
+        - text
+      properties:
+        type:
+          type: string
+          enum: [text]
+        text:
+          type: string
+
+    ImageUrlContentPart:
+      type: object
+      required:
+        - type
+        - image_url
+      properties:
+        type:
+          type: string
+          enum: [image_url]
+        image_url:
+          type: object
+          required:
+            - url
+          properties:
+            url:
+              type: string
+              description: 图片 URL 或 data URI
+            detail:
+              type: string
+              enum: [auto, low, high]
+
+    ImageContentPart:
+      type: object
+      required:
+        - type
+        - data
+        - media_type
+      properties:
+        type:
+          type: string
+          enum: [image]
+        data:
+          type: string
+          description: Base64 编码的图片数据
+        media_type:
+          type: string
+          description: MIME 类型 (如 image/png)
+
+    FileContentPart:
+      type: object
+      required:
+        - type
+        - file
+      properties:
+        type:
+          type: string
+          enum: [file]
+        file:
+          type: object
+          properties:
+            file_id:
+              type: string
+            url:
+              type: string
+            data:
+              type: string
+            media_type:
+              type: string
+            filename:
+              type: string
+
+    AudioContentPart:
+      type: object
+      required:
+        - type
+        - audio
+      properties:
+        type:
+          type: string
+          enum: [audio]
+        audio:
+          type: object
+          required:
+            - data
+            - format
+          properties:
+            data:
+              type: string
+              description: Base64 编码的音频数据
+            format:
+              type: string
+              description: 音频格式 (如 wav, mp3)
+
+    Tool:
+      type: object
+      required:
+        - type
+        - function
+      properties:
+        type:
+          type: string
+          enum: [function]
+        function:
+          type: object
+          required:
+            - name
+          properties:
+            name:
+              type: string
+              description: 函数名称
+            description:
+              type: string
+              description: 函数描述
+            parameters:
+              type: object
+              description: JSON Schema 格式的参数定义
+
+    ToolCall:
+      type: object
+      required:
+        - id
+        - type
+        - function
+      properties:
+        id:
+          type: string
+          description: 工具调用 ID
+        type:
+          type: string
+          enum: [function]
+        function:
+          type: object
+          required:
+            - name
+            - arguments
+          properties:
+            name:
+              type: string
+            arguments:
+              type: string
+              description: JSON 字符串格式的参数
+
+    ToolChoice:
+      type: object
+      required:
+        - type
+        - function
+      properties:
+        type:
+          type: string
+          enum: [function]
+        function:
+          type: object
+          required:
+            - name
+          properties:
+            name:
+              type: string
+
+    ThinkingConfig:
+      type: object
+      description: 思考模式配置 (适用于 DeepSeek R1, Claude 3.7+, Gemini 2.5)
+      properties:
+        type:
+          type: string
+          enum: [enabled]
+          description: 启用思考模式
+        budget_tokens:
+          type: integer
+          minimum: 1024
+          description: 思考 token 预算
+
+    ChatCompletionResponse:
+      type: object
+      required:
+        - id
+        - object
+        - created
+        - model
+        - choices
+        - usage
+      properties:
+        id:
+          type: string
+          description: 响应 ID
+        object:
+          type: string
+          enum: [chat.completion]
+        created:
+          type: integer
+          description: Unix 时间戳
+        model:
+          type: string
+          description: 使用的模型
+        choices:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatChoice'
+        usage:
+          $ref: '#/components/schemas/TokenUsage'
+        system_fingerprint:
+          type: string
+
+    ChatChoice:
+      type: object
+      required:
+        - index
+        - message
+        - finish_reason
+      properties:
+        index:
+          type: integer
+        message:
+          $ref: '#/components/schemas/ChatMessage'
+        finish_reason:
+          type: string
+          enum: [stop, length, tool_calls, content_filter, function_call]
+          nullable: true
+        logprobs:
+          type: object
+          nullable: true
+
+    TokenUsage:
+      type: object
+      required:
+        - prompt_tokens
+        - completion_tokens
+        - total_tokens
+      properties:
+        prompt_tokens:
+          type: integer
+        completion_tokens:
+          type: integer
+        total_tokens:
+          type: integer
+        completion_tokens_details:
+          type: object
+          properties:
+            reasoning_tokens:
+              type: integer
+              description: 思考模式使用的 token 数
+
+    Model:
+      type: object
+      required:
+        - id
+        - object
+        - created
+        - owned_by
+      properties:
+        id:
+          type: string
+          example: gpt-4o
+        object:
+          type: string
+          enum: [model]
+        created:
+          type: integer
+        owned_by:
+          type: string
+          example: openai
+
+    ModelsResponse:
+      type: object
+      required:
+        - object
+        - data
+      properties:
+        object:
+          type: string
+          enum: [list]
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Model'
+
+    EmbeddingRequest:
+      type: object
+      required:
+        - model
+        - input
+      properties:
+        model:
+          type: string
+          description: 嵌入模型 ID
+        input:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+          description: 要嵌入的文本
+        encoding_format:
+          type: string
+          enum: [float, base64]
+          default: float
+        dimensions:
+          type: integer
+          description: 嵌入维度
+
+    EmbeddingResponse:
+      type: object
+      required:
+        - object
+        - data
+        - model
+        - usage
+      properties:
+        object:
+          type: string
+          enum: [list]
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Embedding'
+        model:
+          type: string
+        usage:
+          $ref: '#/components/schemas/TokenUsage'
+
+    Embedding:
+      type: object
+      required:
+        - object
+        - index
+        - embedding
+      properties:
+        object:
+          type: string
+          enum: [embedding]
+        index:
+          type: integer
+        embedding:
+          type: array
+          items:
+            type: number
+
+    APIError:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - message
+            - type
+          properties:
+            message:
+              type: string
+              description: 错误信息
+            type:
+              type: string
+              description: 错误类型
+              example: invalid_request_error
+            code:
+              type: string
+              nullable: true
+              description: 错误代码
+            param:
+              type: string
+              nullable: true
+              description: 相关参数
